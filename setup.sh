@@ -15,7 +15,7 @@
 
 
 echo "### install libraries ###"
-sudo apt install python3-pip mosquitto influxdb influxdb-client git
+sudo apt install python3-pip python3-venv mosquitto influxdb influxdb-client git
 
 echo "### create venv ###"
 cd $HOME
