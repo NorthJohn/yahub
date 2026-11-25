@@ -66,7 +66,7 @@ class Downsampler:
 
     # check if maxPeriod has been reached
 
-    timeDiff = 0; timeDiffLog = '' ; minTimeReached = False ; timeTrigger = False ;
+    timeDiff = 0; timeDiffLog = '' ; minTimeReached = True ; timeTrigger = False ;
     minSet = hasattr(msg, 'minPeriodSecs')
     maxSet = hasattr(msg, 'maxPeriodSecs')
     if minSet or maxSet :
@@ -87,7 +87,7 @@ class Downsampler:
     triggers = 'triggers: ' + ("vt " if valueTrigger else "")  +  ("tt " if timeTrigger else "") + ("ws " if windowSizeTrigger else "");
 
     # to do put triggers into object
-    # node.error(`my error message ${msg.topic} ${triggers} ${msg.payload} ${valueDiff1} ${valueDiff2}`, msg);
+    # print(f'{msg.topic} {triggers} {msg.payload} {valueDiff1} {valueDiff2}');
 
     store.payload = msg.payload;
     store.mean = (store.mean * store.numSamples + msg.payload) / (store.numSamples + 1)
