@@ -8,6 +8,8 @@ import math
 from yahub import Msg, Yahub, TerminateTaskGroup
 from downsampler import Downsampler
 
+from datetime import datetime
+
 class Yonewire:
 
   queue = asyncio.Queue(maxsize=100)
@@ -119,6 +121,7 @@ class Yonewire:
 
         msg = Msg(f"onewire/{sensorName}", round(temp_c, 2))
         msg.timestamp = timestamp
+        msg.time = datetime.fromtimestamp(msg.timestamp)  # round to a second
         msg.measurement = self.config.get(self.root,'measurement','temperature') ;
         msg.reportOnDiff = 0.5
         msg.maxPeriodSecs = 30 * 60
