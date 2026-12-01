@@ -6,12 +6,13 @@ import atexit, signal
 import math,time
 import asyncio
 
+from datetime import datetime
 from config import Config
 
 from yrun import Yrun
 
 NAME = 'yahub'
-VERSION = 0.40
+VERSION = 0.41
 
 # the concept of topic and payload concept comes from node-red
 
@@ -24,12 +25,25 @@ class Msg() :
   def __repr__(self):
     return f'{self.topic} : {str(self.payload)}'
 
+'''
+  apply default configuration to the fields used
+  by influx if they haven't alreaddy been set
+'''
 
-def prepareDataForInflux(msg):
-  msg.measurement = 'sensor'
-  msg.fieldSet = {}
-  msg.tags = { 'inverter' : 'A' }
-  msg.timestamp = (math.floor(time.time()/60)) * 60  # round to nearest minute
+def prepareDataForInflux(msg, hostname):
+  if not hasattr(msg, 'measurement'):
+    msg.measurement = 'sensor'
+  if not hasattr(msg, 'fields') and type(msg.payload) is dict :
+    msg.fields = msg.payload
+  if not hasattr(msg, 'tags'):
+    msg.tags = { 'sensor' : msg.topic, 'host' : hostname }
+
+  if not hasattr(msg, 'timestamp'):
+    msg.timestamp = getattr(msg, 'timestamp', (math.floor(time.time()/10)) * 10 ) # round to nearest 10 secs
+
+  if not hasattr(msg, 'time'):
+    msg.time = datetime.fromtimestamp(msg.timestamp)
+
   msg.topic = msg.topic.replace(" ","_") if msg.topic else 'notopic'
   return msg
 
@@ -97,9 +111,16 @@ class Yahub:
       self.yrun = Yrun(self, config, 'yrun')
       self.stask = tg.create_task(self.yrun.run(), name='yrun')
 
+      if config.get('mqttLocal','enable', False):
+        from mqtt import Ymqtt
+        mqttl = Ymqtt(self, config,'mqttLocal',)
+        self.qtask = tg.create_task(mqttl.run(), name='mqttLocal')
+        self.queueLogHandler.addListener(mqttl)
+        mqttl.subscribe(config.get('mqttLocal', 'subscribe','local/request/#'))
+
       if config.get('mqttCloud','enable', False):
         from mqtt import Ymqtt
-        mqtt = Ymqtt(self, config,'mqttCloud',)
+        mqtt = Ymqtt(self, config,'mqttCloud')
         self.qtask = tg.create_task(mqtt.run(), name='mqttCloud')
 
         self.queueLogHandler.addListener(mqtt)
@@ -107,7 +128,7 @@ class Yahub:
 
         self.consumersOfData.append(mqtt)
         self.consumersOfControl.append(mqtt)
-        mqtt.subscribe('request/#')
+        mqtt.subscribe(config.get('mqttCloud', 'subscribe',f'{self.hostname}/request/#'))
 
       if config.get('influxLocal','enable', False):
         from influx import Yinflux
@@ -149,26 +170,37 @@ class Yahub:
   def route(self, msg):
     msgs = msg if type(msg) is list else [msg]
     for msg in msgs:
-      #self.logger.debug(f"route: {msg}")
+      self.logger.debug(f"about to route: {msg.topic}")
 
       if re.match(r"^(response)", msg.topic):
-        pass   # yahub generates responses so we don't want to re=process them
+        #pass   # yahub generates responses so we don't want to re=process them
+        continue
 
       elif re.match(r"^(request/subprocess/run)", msg.topic):
         self.yrun.enqueue(msg)
-        #self.logger.debug(f"route: {msg}")
+        self.logger.debug(f"yrun route: {msg}")
+        continue
 
       elif re.match(r"^(sys|log)", msg.topic):
-        for consumer in self.consumersOfControl:
-          consumer.enqueue(msg)
+        if msg.source == 'mqttCloud' :
+          for consumer in self.consumersOfControl:
+            consumer.enqueue(msg)
+          continue
 
-      else:  # broadcast message
-        listeners = [x.root for x in self.consumersOfData]
-        self.logger.debug(f"broadcasting {msg} to {' '.join(listeners)}")
-        for consumer in self.consumersOfData:
-          consumer.enqueue(msg)
+      elif re.match(r"^bridge", msg.topic):  #zigbee2mqtt
+        #self.logger.debug(f'dropping {msg.topic}')
+        continue
+      # test for sensor name of the form a23, d12, s9, needs to be yaml file.
 
+      msg = prepareDataForInflux(msg, self.hostname)
+      consumers = [x      for x in self.consumersOfData if msg.source != x.root]
+      names = [x.root for x in consumers]
+      self.logger.debug(f"broadcasting {msg.source}:{msg.topic} to {' '.join(names)}")
+      for consumer in consumers:
+        consumer.enqueue(msg)
+      continue
 
+      self.logger.debug(f'Dropping {msg.source}:{msg.topic}, no handler')
  
 if __name__ == "__main__":
 
