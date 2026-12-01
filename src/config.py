@@ -65,34 +65,4 @@ class Config:
     else:
       self.keys[key] = { 'p' : parent, 'v' : node }
 
-'''
-  def getH(self, key, attribute, default = None):
 
-    node = self.keys[key]
-    if not node:
-      raise Exception(f"Key {key} not in map")
-    while True:
-      if attribute in node['v'] :
-        return node['v'][attribute]
-      if 'p' not in node:
-        return default
-      node = node['p']
-
-'''
-
-
-
-if __name__ == "__main__":
-  with open('config.yaml') as yfile:
-    config = Config(yaml.safe_load(yfile)['ePaperPV'])
-    #print(config.map)
-  print(f'length {len(config.extendedMap)}')
-  #print(f'length {config.extendedMap.keys()}')
-
-  print(f"RegentHigh startdate {config.get('RegentHigh', 'startdate')}")
-  print(f"RH-A startdate       {config.get('RH-A', 'startdate', 'not defined')}" )
-  print(f"RH-A localRate       {config.get('RH-A', 'localRate', 'not defined')}" )
-  print(f"RH-A apitype         {config.get('RH-A', 'apitype', 'not defined')}" )
-
-  print(f"RegentHigh children  {config.getChildren('RegentHigh')}")
-  print(f"RH-A children        {config.getChildren('RH-A')}")
