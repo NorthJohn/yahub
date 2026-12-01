@@ -195,9 +195,8 @@ class Yahub:
       msg = prepareDataForInflux(msg, self.hostname)
       msource = getattr(msg, 'source', '')
       consumers = [x for x in self.consumersOfData if msource != x.root]
-      consumers = [x      for x in self.consumersOfData if msg.source != x.root]
       names = [x.root for x in consumers]
-      self.logger.debug(f"broadcasting {msg.source}:{msg.topic} to {' '.join(names)}")
+      self.logger.debug(f"broadcasting {msource}:{msg.topic} to {' '.join(names)}")
       for consumer in consumers:
         consumer.enqueue(msg)
       continue
