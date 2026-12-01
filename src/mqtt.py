@@ -1,6 +1,6 @@
 
 
-import logging,asyncio,queue,time,random,json,socket
+import logging,asyncio,queue,time,random,json,socket,re
 
 import paho.mqtt.client as mqtt
 
@@ -147,10 +147,28 @@ class Ymqtt:
 
   def onMessage(self, client, userdata, message):
     msg = Msg(message.topic, str(message.payload, 'utf-8'))
-    if 'request' in msg.topic:  # should already be filtered by route()
-      self.logger.debug(msg)
+    self.logger.debug(f'received {msg.topic}')
+    # strip the prefix, the characters up to and including the first slash
+    msg.topic = re.search(r"^[^\/]*[\/](.*)$",msg.topic).group(1)
+    try :
+      msg.payload = json.loads(msg.payload)
+    except ValueError as e:
+      pass
+
+    # Only access (subscribed topics and) selected topics and select attributes
+
+    filterTopics = self.config.get(self.root,'filterTopics',False)
+    if (not filterTopics) or re.match(filterTopics, msg.topic):
+
+      filterProperties =  self.config.get(self.root,'filterProperties',False)
+      if filterProperties:
+        if type(msg.payload) is dict:
+          msg.payload = {k: float(msg.payload[k]) for k in filterProperties if k in msg.payload}  # nn
+          msg.fields = msg.payload
+
+      msg.source = self.root
+      self.logger.debug(f'queued {msg.topic}')
       self.loop.call_soon_threadsafe(self.yahub.route, msg, context=None)
-      #self.yahub.route(msg)
 
   def stop(self):
     self.queue.join() # wait for queue to empty
