@@ -1,0 +1,33 @@
+
+# read sensors data fom local mosquitto broker
+
+mqttLocal:
+  enable: true
+  host: localhost
+  port: 1883
+  username: abcd
+  password: efgh
+  use_ssl: false
+  keepalive: 600
+  subscribe: '#'
+  filterTopics: '^[adprsgmt][^\d]*[\d]{1,2}'
+  filterAttributes: ['temperature','humidity','battery','voltage','linkquality']
+
+mqttCloud:
+  enable: true
+  host: 85b74ada3af94df187c19b9b6189c850.s1.eu.hivemq.cloud
+  port: 8883
+  username: abc
+  password: def
+  use_ssl: true
+  keepalive: 600
+
+influxCloud:
+  enable:  true
+  url:    "https://eu-central-1-1.aws.cloud2.influxdata.com"
+  token:  abcd
+  org:    myorg
+  bucket: sensors30d
+  async: false
+  batch_size: 1000
+  flush_interval: 30000
