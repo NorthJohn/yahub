@@ -108,8 +108,10 @@ class Ymqtt:
     h = self.config.get(self.root,'host')
     self.logger.info(f"connected to {h}")
     for topic in self.subscribeTopics:
-      self.subscribe(topic)
-    self.connectComplete.set()    
+      #self.subscribe1(topic)
+      self.mqttc.subscribe(topic, qos=1)
+      self.logger.debug(f'subcribing to {topic}')
+    self.connectComplete.set()
   
   def onDisconnect(self, client, userdata, flags, reason_code, properties):
     h = self.config.get(self.root,'host')
@@ -120,14 +122,10 @@ class Ymqtt:
     self.connectComplete.set()   
 
   def subscribe(self, topic):
-    if self.mqttc and self.mqttc.is_connected():   # replace this wth something from api
-      self.mqttc.subscribe(topic, qos=1)
-      self.logger.debug(f'subcribing to {topic}')
-    else:
-      self.subscribeTopics.append(topic)
+    self.subscribeTopics.append(topic) # use after connect
 
   def onSubscribe(self, reason_code_list, text):
-      self.logger.debug(f"subscribed {str(reason_code_list)}")   # needs more work
+    self.logger.debug(f"subscribed {str(reason_code_list)}")   # needs more work
 
   def publish(self, msg):
     if self.mqttc and self.mqttc.is_connected():
@@ -135,6 +133,7 @@ class Ymqtt:
       topic = f"{self.yahub.hostname}/{msg.topic}"
       msg_info = self.mqttc.publish(topic, payload, qos=1)
       self.unacked_publish.add(msg_info.mid)
+      self.logger.debug(f"publish {self.root}:{topic}")
 
   def onPublish(self, userdata, mid, reason_code):
     text=  f'mid:{mid}'
@@ -147,9 +146,11 @@ class Ymqtt:
 
   def onMessage(self, client, userdata, message):
     msg = Msg(message.topic, str(message.payload, 'utf-8'))
-    self.logger.debug(f'received {msg.topic}')
+    msg.ifname = self.root
     # strip the prefix, the characters up to and including the first slash
-    msg.topic = re.search(r"^[^\/]*[\/](.*)$",msg.topic).group(1)
+    res = re.search(r"^([^\/]*)[\/](.*)$",msg.topic)
+    msg.source = res.group(1)
+    msg.topic = res.group(2)
     try :
       msg.payload = json.loads(msg.payload)
     except ValueError as e:
@@ -166,9 +167,12 @@ class Ymqtt:
           msg.payload = {k: float(msg.payload[k]) for k in filterProperties if k in msg.payload}  # nn
           msg.fields = msg.payload
 
-      msg.source = self.root
-      self.logger.debug(f'queued {msg.topic}')
+      if self.config.get(self.root,'unpackProperties',False):
+        msg.unpackProperties = True
+      self.logger.debug(f'queued incoming {msg.ifname}:{msg.source}/{msg.topic}')
       self.loop.call_soon_threadsafe(self.yahub.route, msg, context=None)
+    else:
+      self.logger.debug(f'dropping {msg.ifname}:{msg.source}/{msg.topic}')
 
   def stop(self):
     self.queue.join() # wait for queue to empty

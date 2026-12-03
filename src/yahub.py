@@ -10,9 +10,10 @@ from datetime import datetime
 from config import Config
 
 from yrun import Yrun
+from downsampler import Downsampler
 
 NAME = 'yahub'
-VERSION = 0.41
+VERSION = 0.42
 
 # the concept of topic and payload concept comes from node-red
 
@@ -25,6 +26,25 @@ class Msg() :
   def __repr__(self):
     return f'{self.topic} : {str(self.payload)}'
 
+
+midcounter = 0
+
+def unpackPayload(msg):    # into a stream of separate messages
+  if type(msg.payload) is not dict:
+    return(msg)
+  msgs = []
+  global midcounter
+  msg.mid = midcounter
+  midcounter = midcounter + 1
+  for k, v in msg.payload.items() :
+    m = Msg(msg.topic, v)
+    m.measurement = k
+    if hasattr(msg, 'label'):
+      m.label = msg.label
+    msgs.append(m)
+  return msgs
+
+
 '''
   apply default configuration to the fields used
   by influx if they haven't alreaddy been set
@@ -33,10 +53,12 @@ class Msg() :
 def prepareDataForInflux(msg, hostname):
   if not hasattr(msg, 'measurement'):
     msg.measurement = 'sensor'
-  if not hasattr(msg, 'fields') and type(msg.payload) is dict :
-    msg.fields = msg.payload
+
+  if not hasattr(msg, 'fields'):
+    msg.fields = msg.payload if type(msg.payload) is dict else { msg.topic : msg.payload }
+
   if not hasattr(msg, 'tags'):
-    msg.tags = { 'sensor' : msg.topic, 'host' : hostname }
+    msg.tags = {}
 
   if not hasattr(msg, 'timestamp'):
     msg.timestamp = getattr(msg, 'timestamp', (math.floor(time.time()/10)) * 10 ) # round to nearest 10 secs
@@ -61,6 +83,7 @@ class Yahub:
   logger = None
   networkAvailable = asyncio.Event()
   networkAvailable.set()
+  downsampler = Downsampler()
 
   def __init__(self, args):
 
@@ -78,7 +101,7 @@ class Yahub:
     logging.getLogger('').addHandler(self.queueLogHandler)
     self.logger = logging.getLogger('yahub')
     self.configFile = args.config
-
+    self.dropMsgsFromIface = [args.drop]
 
   def start(self):
     try:
@@ -114,21 +137,21 @@ class Yahub:
       if config.get('mqttLocal','enable', False):
         from mqtt import Ymqtt
         mqttl = Ymqtt(self, config,'mqttLocal',)
+        mqttl.subscribe(config.get('mqttLocal', 'subscribe','local/request/#'))
         self.qtask = tg.create_task(mqttl.run(), name='mqttLocal')
         self.queueLogHandler.addListener(mqttl)
-        mqttl.subscribe(config.get('mqttLocal', 'subscribe','local/request/#'))
+
 
       if config.get('mqttCloud','enable', False):
         from mqtt import Ymqtt
         mqtt = Ymqtt(self, config,'mqttCloud')
+        mqtt.subscribe(config.get('mqttCloud', 'subscribe',f'{self.hostname}/request/#'))
         self.qtask = tg.create_task(mqtt.run(), name='mqttCloud')
-
         self.queueLogHandler.addListener(mqtt)
         self.ltask = tg.create_task(self.queueLogHandler.run(), name='AsyncioQueueLogHandler')
 
         self.consumersOfData.append(mqtt)
         self.consumersOfControl.append(mqtt)
-        mqtt.subscribe(config.get('mqttCloud', 'subscribe',f'{self.hostname}/request/#'))
 
       if config.get('influxLocal','enable', False):
         from influx import Yinflux
@@ -170,7 +193,17 @@ class Yahub:
   def route(self, msg):
     msgs = msg if type(msg) is list else [msg]
     for msg in msgs:
-      self.logger.debug(f"about to route: {msg.topic}")
+      #self.logger.debug(f"about to route: {msg.topic}")
+
+      if msg.ifname in self.dropMsgsFromIface:
+        self.logger.info(f'dropping from {msg.ifname}: {msg} ')
+        continue
+
+      # throttle message rate per topic, use rules
+      msg.minPeriodSecs = 30
+      #msg = self.downsampler.digest(msg)
+      if not msg :
+        continue
 
       if re.match(r"^(response)", msg.topic):
         #pass   # yahub generates responses so we don't want to re=process them
@@ -192,21 +225,34 @@ class Yahub:
         continue
       # test for sensor name of the form a23, d12, s9, needs to be yaml file.
 
-      msg = prepareDataForInflux(msg, self.hostname)
-      msource = getattr(msg, 'source', '')
-      consumers = [x for x in self.consumersOfData if msource != x.root]
-      names = [x.root for x in consumers]
-      self.logger.debug(f"broadcasting {msource}:{msg.topic} to {' '.join(names)}")
+      ifname = getattr(msg, 'ifname', '')
+      consumers = [x for x in self.consumersOfData if ifname != x.root]
+      #names = [x.root for x in consumers]
       for consumer in consumers:
-        consumer.enqueue(msg)
+        if consumer.root in ['influxLocal', 'influxCloud'] :
+          if getattr(msg, 'unpackProperties', False):
+            for m1 in unpackPayload(msg):
+              self.logger.debug(f"unpacked {ifname}:{m2.topic} measurement:{m2.measurement} fields:{str(m2.fields)} tags: {str(m2.tags)}")
+              self.dispatch(msg, consumer)
+          else:
+            self.dispatch(msg, consumer)
+        else:
+          self.dispatch(msg, consumer)
       continue
-
       self.logger.debug(f'Dropping {msg.source}:{msg.topic}, no handler')
  
+  def dispatch(self, msg, consumer):
+    msg = prepareDataForInflux(msg, self.hostname)
+    consumer.enqueue(msg)
+    self.logger.debug(f"dispatching {msg.topic} to {consumer.root}")
+
+
 if __name__ == "__main__":
 
   usage = "%prog <commands>"
   parser = argparse.ArgumentParser(description='Yahub - Yet Another HUB')
+
+  parser.add_argument('-d','--drop', default='', help="Drop and print messages from interface to INFO %(default)s.")
 
   parser.add_argument('-l','--loglevel', default='INFO', help="Set the logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL), default is %(default)s.")
 
