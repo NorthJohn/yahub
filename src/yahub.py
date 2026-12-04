@@ -1,5 +1,4 @@
 
-
 import logging, argparse
 import csv,re,yaml
 import atexit, signal
@@ -20,24 +19,20 @@ VERSION = 0.42
 class Msg() :
   topic = 'etc'
   payload = None
-  def __init__(self,t, p):
+  def __init__(self, t, p, s=None):
     self.topic = t
     self.payload = p
+    self.ifname = s
   def __repr__(self):
     return f'{self.topic} : {str(self.payload)}'
 
-
-midcounter = 0
 
 def unpackPayload(msg):    # into a stream of separate messages
   if type(msg.payload) is not dict:
     return(msg)
   msgs = []
-  global midcounter
-  msg.mid = midcounter
-  midcounter = midcounter + 1
   for k, v in msg.payload.items() :
-    m = Msg(msg.topic, v)
+    m = Msg(msg.topic, v, msg.ifname)
     m.measurement = k
     if hasattr(msg, 'label'):
       m.label = msg.label
@@ -134,24 +129,24 @@ class Yahub:
       self.yrun = Yrun(self, config, 'yrun')
       self.stask = tg.create_task(self.yrun.run(), name='yrun')
 
-      if config.get('mqttLocal','enable', False):
-        from mqtt import Ymqtt
-        mqttl = Ymqtt(self, config,'mqttLocal',)
-        mqttl.subscribe(config.get('mqttLocal', 'subscribe','local/request/#'))
-        self.qtask = tg.create_task(mqttl.run(), name='mqttLocal')
-        self.queueLogHandler.addListener(mqttl)
-
+      # start cloud logger first so subsequent failures are subsequent
 
       if config.get('mqttCloud','enable', False):
         from mqtt import Ymqtt
         mqtt = Ymqtt(self, config,'mqttCloud')
         mqtt.subscribe(config.get('mqttCloud', 'subscribe',f'{self.hostname}/request/#'))
         self.qtask = tg.create_task(mqtt.run(), name='mqttCloud')
-        self.queueLogHandler.addListener(mqtt)
+        self.queueLogHandler.addListener(mqtt)  #log messages to cloud
         self.ltask = tg.create_task(self.queueLogHandler.run(), name='AsyncioQueueLogHandler')
 
         self.consumersOfData.append(mqtt)
         self.consumersOfControl.append(mqtt)
+
+      if config.get('mqttLocal','enable', False):
+        from mqtt import Ymqtt
+        mqttl = Ymqtt(self, config,'mqttLocal',)
+        mqttl.subscribe(config.get('mqttLocal', 'subscribe','local/request/#'))
+        self.qtask = tg.create_task(mqttl.run(), name='mqttLocal')
 
       if config.get('influxLocal','enable', False):
         from influx import Yinflux
@@ -193,15 +188,14 @@ class Yahub:
   def route(self, msg):
     msgs = msg if type(msg) is list else [msg]
     for msg in msgs:
-      #self.logger.debug(f"about to route: {msg.topic}")
+      #self.logger.debug(f"about to route: {msg.ifname}:{msg}")
 
       if msg.ifname in self.dropMsgsFromIface:
         self.logger.info(f'dropping from {msg.ifname}: {msg} ')
         continue
 
-      # throttle message rate per topic, use rules
-      msg.minPeriodSecs = 30
-      #msg = self.downsampler.digest(msg)
+      # discard payload properties that have not chnaged
+      msg = self.downsampler.digest(msg)
       if not msg :
         continue
 
@@ -218,7 +212,7 @@ class Yahub:
         if msg.source == 'mqttCloud' :
           for consumer in self.consumersOfControl:
             consumer.enqueue(msg)
-          continue
+        continue
 
       elif re.match(r"^bridge", msg.topic):  #zigbee2mqtt
         #self.logger.debug(f'dropping {msg.topic}')
@@ -228,21 +222,22 @@ class Yahub:
       ifname = getattr(msg, 'ifname', '')
       consumers = [x for x in self.consumersOfData if ifname != x.root]
       #names = [x.root for x in consumers]
+      msg = prepareDataForInflux(msg, self.hostname)
       for consumer in consumers:
         if consumer.root in ['influxLocal', 'influxCloud'] :
           if getattr(msg, 'unpackProperties', False):
             for m1 in unpackPayload(msg):
-              self.logger.debug(f"unpacked {ifname}:{m2.topic} measurement:{m2.measurement} fields:{str(m2.fields)} tags: {str(m2.tags)}")
-              self.dispatch(msg, consumer)
+              m1 = prepareDataForInflux(m1, self.hostname)
+              self.logger.debug(f"unpacked {ifname}:{m1.topic} measurement:{m1.measurement} fields:{str(m1.fields)} tags: {str(m1.tags)}")
+              self.dispatch(m1, consumer)
           else:
             self.dispatch(msg, consumer)
         else:
           self.dispatch(msg, consumer)
       continue
-      self.logger.debug(f'Dropping {msg.source}:{msg.topic}, no handler')
+      #self.logger.debug(f'Dropping {msg.source}:{msg.topic}, no handler')
  
   def dispatch(self, msg, consumer):
-    msg = prepareDataForInflux(msg, self.hostname)
     consumer.enqueue(msg)
     self.logger.debug(f"dispatching {msg.topic} to {consumer.root}")
 

@@ -9,18 +9,19 @@ from config import Config
 from yahub import Msg, TerminateTaskGroup
 
 class Ymqtt:
-  connected = False
-  mqttc = None
-  connectComplete = asyncio.Event()
-  publishComplete = asyncio.Event()
-  queue = asyncio.Queue(maxsize=100)
-  thread = None
-  loop = asyncio.get_running_loop()
+
 
   def __init__(self, yahub, config, root):
     self.yahub = yahub
     self.config = config
     self.root = root
+    self.connected = False
+    self.mqttc = None
+    self.thread = None
+    self.loop = asyncio.get_running_loop()
+    self.queue = asyncio.Queue(maxsize=100)
+    self.connectComplete = asyncio.Event()
+    self.publishComplete = asyncio.Event()
     self.unacked_publish = set()
     self.logger = logging.getLogger(root)
     self.subscribeTopics = []
@@ -133,7 +134,7 @@ class Ymqtt:
       topic = f"{self.yahub.hostname}/{msg.topic}"
       msg_info = self.mqttc.publish(topic, payload, qos=1)
       self.unacked_publish.add(msg_info.mid)
-      self.logger.debug(f"publish {self.root}:{topic}")
+      self.logger.debug(f"{topic} publish")
 
   def onPublish(self, userdata, mid, reason_code):
     text=  f'mid:{mid}'
@@ -146,7 +147,6 @@ class Ymqtt:
 
   def onMessage(self, client, userdata, message):
     msg = Msg(message.topic, str(message.payload, 'utf-8'))
-    msg.ifname = self.root
     # strip the prefix, the characters up to and including the first slash
     res = re.search(r"^([^\/]*)[\/](.*)$",msg.topic)
     msg.source = res.group(1)
@@ -169,12 +169,15 @@ class Ymqtt:
 
       if self.config.get(self.root,'unpackProperties',False):
         msg.unpackProperties = True
-      self.logger.debug(f'queued incoming {msg.ifname}:{msg.source}/{msg.topic}')
+      self.logger.debug(f'{msg.source}/{msg.topic} inbound')
       self.loop.call_soon_threadsafe(self.yahub.route, msg, context=None)
     else:
-      self.logger.debug(f'dropping {msg.ifname}:{msg.source}/{msg.topic}')
+      self.logger.debug(f'{msg.source}/{msg.topic} dropped')
 
   def stop(self):
     self.queue.join() # wait for queue to empty
     if self.mqttc.is_connected():
       self.mqttc.disconnect()
+
+  def __repr__(self):
+    return self.root
