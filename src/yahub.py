@@ -12,7 +12,7 @@ from yrun import Yrun
 from downsampler import Downsampler
 
 NAME = 'yahub'
-VERSION = 0.42
+VERSION = 0.44
 
 # the concept of topic and payload concept comes from node-red
 
@@ -181,6 +181,28 @@ class Yahub:
         self.nasa = YNasa(self, config,'nasa')
         #if false and self.yonewire.enable:
         self.ntask = tg.create_task(self.nasa.run(), name='nasa')
+
+      # Run NiceGUI attached to the running loop
+      # reload=False is required when running inside custom asyncio event loops
+
+      if config.get('dashboard', 'enable', False):
+        import uvicorn
+        from fastapi import FastAPI
+        from dashboard import Dashboard,init_dashboard
+
+        self.dashboard = Dashboard(self, config,'dashboard')
+        self.tdash = tg.create_task(self.dashboard.run(), name='dashboard')
+        self.consumersOfData.append(self.dashboard)
+
+        app = FastAPI()
+        init_dashboard(app, self.dashboard)
+        port=8080
+        config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="error")
+        server = uvicorn.Server(config)
+
+        # Run the server concurrently in the main asyncio loop
+        self.logger.info(f"Starting web dashboard on http://0.0.0.0:{port}")
+        tg.create_task(server.serve(), name='dashboard')
 
       self.logger.info('startup completed')
 
