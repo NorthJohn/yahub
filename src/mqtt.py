@@ -131,7 +131,8 @@ class Ymqtt:
   def publish(self, msg):
     if self.mqttc and self.mqttc.is_connected():
       payload = json.dumps(msg.payload)  if type(msg.payload) is dict else msg.payload
-      topic = f"{self.yahub.hostname}/{msg.topic}"
+      prefix = self.config.get(self.root, 'publish', self.yahub.hostname)
+      topic = f"{prefix}/{msg.topic}"
       msg_info = self.mqttc.publish(topic, payload, qos=1)
       self.unacked_publish.add(msg_info.mid)
       self.logger.debug(f"{topic} publish")

@@ -1,6 +1,7 @@
 
 import logging, argparse
 import csv,re,yaml
+from unittest import case
 import atexit, signal
 import math,time
 import asyncio
@@ -12,7 +13,7 @@ from yrun import Yrun
 from downsampler import Downsampler
 
 NAME = 'yahub'
-VERSION = 0.44
+VERSION = 0.45
 
 # the concept of topic and payload concept comes from node-red
 
@@ -128,82 +129,68 @@ class Yahub:
 
       self.yrun = Yrun(self, config, 'yrun')
       self.stask = tg.create_task(self.yrun.run(), name='yrun')
+  
+      plugins = config.map
+      for name, props in plugins.items():
+        if 'enable' in props and not props['enable']:
+          continue
+        pluginType = props['type'] if 'type' in props else name
+        match(pluginType): 
 
-      # start cloud logger first so subsequent failures are subsequent
+          case 'mqtt':
+            from mqtt import Ymqtt
+            mqtt = Ymqtt(self, config, name)
+            mqtt.subscribe(config.get(name, 'subscribe', 'local/request/#'))
+            self.qtask = tg.create_task(mqtt.run(), name=name)
+            self.queueLogHandler.addListener(mqtt)  #log messages to cloud
+            self.ltask = tg.create_task(self.queueLogHandler.run(), name='AsyncioQueueLogHandler')
+            self.consumersOfData.append(mqtt)
+            self.consumersOfControl.append(mqtt)
 
-      if config.get('mqttCloud','enable', False):
-        from mqtt import Ymqtt
-        mqtt = Ymqtt(self, config,'mqttCloud')
-        mqtt.subscribe(config.get('mqttCloud', 'subscribe',f'{self.hostname}/request/#'))
-        self.qtask = tg.create_task(mqtt.run(), name='mqttCloud')
-        self.queueLogHandler.addListener(mqtt)  #log messages to cloud
-        self.ltask = tg.create_task(self.queueLogHandler.run(), name='AsyncioQueueLogHandler')
+          case 'influx':
+            from influx import Yinflux
+            influx = Yinflux(self, config, name)
+            self.itask = tg.create_task(influx.run(), name=name)
+            self.consumersOfData.append(influx)
 
-        self.consumersOfData.append(mqtt)
-        self.consumersOfControl.append(mqtt)
+          case 'oneWire':
+            from onewire import Yonewire
+            self.onewire = Yonewire(self, config, name)
+            self.otask = tg.create_task(self.onewire.run(), name=name)
 
-      if config.get('mqttLocal','enable', False):
-        from mqtt import Ymqtt
-        mqttl = Ymqtt(self, config,'mqttLocal',)
-        mqttl.subscribe(config.get('mqttLocal', 'subscribe','local/request/#'))
-        self.qtask = tg.create_task(mqttl.run(), name='mqttLocal')
+          case 'pulses':
+            from pulses import Pulses
+            self.pulses = Pulses(self, config, name)
+            self.otask = tg.create_task(self.pulses.run(), name=name)
 
-      if config.get('influxLocal','enable', False):
-        from influx import Yinflux
-        influx = Yinflux(self, config, 'influxLocal')
-        self.itask = tg.create_task(influx.run(), name='influxLocal')
-        self.consumersOfData.append(influx)
+          case 'nasa':
+            from pulses import Ynasa
+            self.nasa = Ynasa(self, config, name)
+            self.otask = tg.create_task(self.nasa.run(), name=name)
 
-      if config.get('influxCloud','enable', False):
-        from influx import Yinflux
-        influx = Yinflux(self, config, 'influxCloud')
-        self.itask = tg.create_task(influx.run(), name='influxCloud')
-        self.consumersOfData.append(influx)
+          case 'nicegui':
+            import uvicorn
+            from fastapi import FastAPI
+            from dashboard import Dashboard,init_dashboard
 
-      if config.get('serialModbus','enable', False):
-        from modbus import Ymodbus
-        self.modbus = Ymodbus(self, config, 'serialModbus')
-        self.mtask = tg.create_task(self.modbus.run(), name='serialModbus')
+            self.dashboard = Dashboard(self, config, name)
+            self.tdash = tg.create_task(self.dashboard.run(), name=name)
+            self.consumersOfData.append(self.dashboard)
 
-      if config.get('oneWire', 'enable', False):
-        from onewire import Yonewire
-        self.onewire = Yonewire(self, config,'oneWire')
-        #if false and self.yonewire.enable:
-        self.otask = tg.create_task(self.onewire.run(), name='oneWire')
+            app = FastAPI()
+            init_dashboard(app, self.dashboard)
+            port = config.get(name, 'port', 8080)
+            log_level = config.get(name, 'log_level', 'error')
+            uviconfig = uvicorn.Config(app, host="0.0.0.0", port=port, log_level=log_level)
+            uviserver = uvicorn.Server(uviconfig)
 
-      if config.get('pulses', 'enable', False):
-        from pulses import Pulses
-        self.pulses = Pulses(self, config,'pulses')
-        self.otask = tg.create_task(self.pulses.run(), name='pulses')
+            # Run the server concurrently in the main asyncio loop
+            self.logger.info(f"Starting web dashboard on http://0.0.0.0:{port}")
+            tg.create_task(uviserver.serve(), name='uviserver')
 
-      if config.get('nasa', 'enable', False):
-        from nasa import YNasa
-        self.nasa = YNasa(self, config,'nasa')
-        #if false and self.yonewire.enable:
-        self.ntask = tg.create_task(self.nasa.run(), name='nasa')
-
-      # Run NiceGUI attached to the running loop
-      # reload=False is required when running inside custom asyncio event loops
-
-      if config.get('dashboard', 'enable', False):
-        import uvicorn
-        from fastapi import FastAPI
-        from dashboard import Dashboard,init_dashboard
-
-        self.dashboard = Dashboard(self, config,'dashboard')
-        self.tdash = tg.create_task(self.dashboard.run(), name='dashboard')
-        self.consumersOfData.append(self.dashboard)
-
-        app = FastAPI()
-        init_dashboard(app, self.dashboard)
-        port=8080
-        config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="error")
-        server = uvicorn.Server(config)
-
-        # Run the server concurrently in the main asyncio loop
-        self.logger.info(f"Starting web dashboard on http://0.0.0.0:{port}")
-        tg.create_task(server.serve(), name='dashboard')
-
+          case _:
+              self.logger.warning(f"Unknown plugin name: {name} type: {pluginType}")
+        
       self.logger.info('startup completed')
 
 
