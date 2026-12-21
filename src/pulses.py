@@ -101,12 +101,7 @@ class Pulses:
           msg.measurement = self.config.get(self.root,'measurement','count')
           msg.fields = { self.units : rate, 'count': self.numPulses, 'period': period,  'hh' : self.hhCount, 'lastPulseWidth': lastPulseWidth }
           msg.tags   = { 'source': f'ch{channel}' }
-
-          dmsg = self.downsampler.digest(msg)
-          if dmsg:
-            self.logger.debug(f'queued: {dmsg}')
-            self.yahub.route([dmsg])
-
+          self.yahub.route([msg])
           self.numPulses = 0
 
       self.lastFallingEdge = timestamp
@@ -134,6 +129,7 @@ class Pulses:
           msg.measurement = 'HalfHour'
           msg.fields = { 'hh' : self.hhCount }
           msg.tags   = { 'source': f'ch{channel}' }
+          msg.passThrough = True
           self.yahub.route([msg])
           self.hhCount = 0
           self.last_boundary = current_boundary
