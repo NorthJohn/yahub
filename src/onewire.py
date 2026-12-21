@@ -19,8 +19,6 @@ class Yonewire:
     self.root = root
     self.yahub = yahub
     self.logger = logging.getLogger(root)
-    self.downsampler = Downsampler()
-
 
     # Base directory for 1-Wire devices
     self.base_dir = '/sys/bus/w1/devices/'
@@ -150,11 +148,9 @@ class Yonewire:
           msg.fields = { msg.source : temp_c }
           msg.tags   = { }
 
+          self.logger.debug(f'queued: {msg}')
 
-        dmsg = self.downsampler.digest(msg)
-        if dmsg:
-          self.logger.debug(f'queued: {dmsg}')
-          msgs.append(dmsg)
+        msgs.append(msg)
 
       else:
         self.logger.warning(f"Sensor ID: {sensor_id} | Error reading temperature.")
