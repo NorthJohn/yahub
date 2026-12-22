@@ -164,9 +164,14 @@ class Yahub:
             self.otask = tg.create_task(self.pulses.run(), name=name)
 
           case 'nasa':
-            from pulses import Ynasa
+            from nasa import Ynasa
             self.nasa = Ynasa(self, config, name)
             self.otask = tg.create_task(self.nasa.run(), name=name)
+
+          case 'sigen':
+            from sigen import SigenCloud
+            self.sigen = SigenCloud(self, config, name)
+            self.otask = tg.create_task(self.sigen.run(), name=name)
 
           case 'nicegui':
             import uvicorn
@@ -233,7 +238,8 @@ class Yahub:
       #names = [x.root for x in consumers]
       msg = prepareDataForInflux(msg, self.hostname)
       for consumer in consumers:
-        if consumer.root in ['influxLocal', 'influxCloud'] :
+        tipe = consumer.config.get(consumer.root,'type', None)
+        if tipe is not None and tipe == 'influx' and getattr(msg, 'measurement', None) is not None: 
           if getattr(msg, 'unpackProperties', False):
             for m1 in unpackPayload(msg):
               m1 = prepareDataForInflux(m1, self.hostname)
