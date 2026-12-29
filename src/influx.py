@@ -1,12 +1,9 @@
 
 import logging,asyncio,queue,time
-import urllib3
 
-from yahub import Msg, TerminateTaskGroup
+from yahub_types import TerminateTaskGroup
 
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
-from influxdb_client import WriteOptions
-from influxdb_client.client.exceptions import InfluxDBError
 
 
 class Yinflux :
@@ -103,4 +100,3 @@ class Yinflux :
     self.logger.debug(f"written {str(point)}");
     self.numPoints = self.numPoints + 1
     self.numErrors = max(self.numErrors - 1, 0)  # decrement error counter down to zero
-

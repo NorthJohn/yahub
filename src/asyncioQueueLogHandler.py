@@ -1,6 +1,6 @@
 import logging
 import asyncio
-from yahub import Msg
+from yahub_types import Msg
 from typing import Any
 
 
@@ -141,4 +141,3 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         print("Application interrupted.")
-

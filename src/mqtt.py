@@ -6,7 +6,7 @@ import paho.mqtt.client as mqtt
 
 from config import Config
 
-from yahub import Msg, TerminateTaskGroup
+from yahub_types import Msg, TerminateTaskGroup
 
 class Ymqtt:
 

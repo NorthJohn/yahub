@@ -5,7 +5,7 @@ import asyncio
 import logging
 import datetime
 
-from yahub import Msg
+from yahub_types import Msg
 
 # --- PROTOCOL CONSTANTS ---
 FRAME_LENGTH = 13 # Start(1) + Src(1) + Dst(1) + Cmd(1) + Data(8) + Chksum(1)
@@ -259,7 +259,6 @@ class YNasa:
 
         finally :
           pass    # serial port should be automatically closed
-
 
 
 

@@ -124,7 +124,7 @@ class Downsampler:
     return msg if endTransition else None;
 
 
-from yahub import Msg
+from yahub_types import Msg
 
 #   Test program
 
@@ -150,4 +150,3 @@ if __name__ == "__main__":
     res =  d.digest(msg)
 
     print(f"{value} {res.payload if res else ''}")    
-

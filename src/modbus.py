@@ -1,12 +1,11 @@
 import logging
-import csv,yaml
-import atexit, signal
+import csv
 import math,time
 import asyncio
 import time
 
 from config import Config
-from yahub import Msg, Yahub, TerminateTaskGroup
+from yahub_types import Msg
 
 from pymodbus.client import AsyncModbusSerialClient
 
@@ -121,12 +120,13 @@ class Ymodbus:
 
   async def disconnect(self):
     if self.mclient.connected:
-      await self.mclient.close()
+      self.mclient.close()
     self.logger.debug(f"disconnected")
 
 
   async def pollOneSlaveAllRegisters(self, slave, rrange):
     nextPoll = 0 
+    namedRange = f"{slave['name']} {rrange[0]} → {rrange[1]}"
     try:
 
       if not self.mclient.connected :
@@ -157,7 +157,6 @@ class Ymodbus:
         payload[nameFirst + str(i)] = float(rr.registers[i])/10
       msg = Msg(f"{source}/{topic}", payload)
       msg.timestamp = timestamp
-      msg.source = source
 
       # setup downsampling
       msg.measurement = self.config.get(self.root,'measurement',None) ;
@@ -179,8 +178,7 @@ class Ymodbus:
       if 'Request cancelled outside library.' in me.message :
         raise asyncio.CancelledError('re-raised')
       self.logger.warning(f"{namedRange}: {me.message[:60]}")
-    
-    finally:
-      return nextPoll
 
+    except Exception as ex:
+      return nextPoll
 

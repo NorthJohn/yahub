@@ -33,7 +33,7 @@ class Yrun:
       args = msg.payload.strip().split(' ')
       self.logger.debug(f"excecuting: {args}")
       res = subprocess.run(args, capture_output=True, encoding="UTF-8")
-      from yahub import Msg
+      from yahub_types import Msg
 
       replies = []
       if res.returncode:

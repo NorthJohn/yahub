@@ -5,7 +5,7 @@ import glob
 import asyncio
 import logging
 import math
-from yahub import Msg, Yahub, TerminateTaskGroup
+from yahub_types import Msg, TerminateTaskGroup
 from downsampler import Downsampler
 
 import time
@@ -133,6 +133,5 @@ class Pulses:
           self.yahub.route([msg])
           self.hhCount = 0
           self.last_boundary = current_boundary
-
 
 

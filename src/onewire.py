@@ -5,7 +5,7 @@ import time
 import asyncio
 import logging
 import math
-from yahub import Msg, Yahub, TerminateTaskGroup
+from yahub_types import Msg, TerminateTaskGroup
 from downsampler import Downsampler
 
 from datetime import datetime
@@ -156,4 +156,3 @@ class Yonewire:
         self.logger.warning(f"Sensor ID: {sensor_id} | Error reading temperature.")
 
     self.yahub.route(msgs);
-
