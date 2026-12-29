@@ -3,7 +3,7 @@ from typing import Any, Optional
 
 import aiohttp
 
-from yahub import Msg
+from yahub_types import Msg
 
 class SigenCloud:
   """Yahub interface for polling the Sigenergy OpenAPI."""
@@ -171,6 +171,21 @@ class SigenCloud:
     return "mixed"
 
   @staticmethod
+  def _field_name_without_measurement_suffix(field_name: str, measurement: str) -> str:
+    suffixes = {
+      "voltage": ("voltage", "volt"),
+      "current": ("current", "ampere", "amp"),
+      "power": ("power", "watt")
+    }.get(measurement, ())
+
+    normalized_name = field_name.lower()
+    for suffix in suffixes:
+      if normalized_name.endswith(suffix):
+        base = field_name[:-len(suffix)].rstrip(" _-.:")
+        return base or field_name
+    return field_name
+
+  @staticmethod
   def _numeric_string(value: Any) -> Any:
     if isinstance(value, str):
       try:
@@ -250,12 +265,9 @@ class SigenCloud:
         (s for s in systems if (s.get("systemId") or s.get("id")) == self.system_id),
         {},
       )
-    await asyncio.sleep(1.0)
+
     devices = await _safe_get(f"/openapi/system/{self.system_id}/devices")
-    await asyncio.sleep(1.0)
     energy_flow = await _safe_get(f"/openapi/systems/{self.system_id}/energyFlow")
-    await asyncio.sleep(1.0)
-    #openapi/systems/{systemId}/devices/{serialNumber}/realtimeInfo
     realtimeinfo = await _safe_get(
       f"/openapi/systems/{self.system_id}/devices/{self.serial_number}/realtimeInfo"
     )
@@ -283,6 +295,7 @@ class SigenCloud:
         if source_name == "realtimeinfo":
           field_value = self._numeric_string(field_value)
         measurement = self._measurement_for_field(field_name)
+        field_name = self._field_name_without_measurement_suffix(field_name, measurement)
         snapshots[measurement][field_name] = field_value
       if payload is not None:
         snapshots["mixed"][f"raw_{source_name}"] = json.dumps(payload, default=str)
@@ -309,7 +322,8 @@ class SigenCloud:
       msg.measurement = measurement
       msg.fields = fields
       msg.tags = {}
-      msg.passThrough = True
+      #msg.passThrough = True
+      msg.maxPeriodSecs = 24 * 60 * 60   # force at least one message per day
       msgs.append(msg)
     self.yahub.route(msgs)
 
