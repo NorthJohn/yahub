@@ -159,6 +159,8 @@ class SigenCloud:
       return "current"
     if "energy" in normalized:
       return "energy"
+    if "factor" in normalized:
+      return "pf"
     if "power" in normalized or "watt" in normalized:
       return "power"
     if "temperature" in normalized or "temp" in normalized:
@@ -262,6 +264,7 @@ class SigenCloud:
       "voltage": {},
       "current": {},
       "power": {},
+      "pf": {},
       "energy": {},
       "battery": {},
       "temperature": {},
