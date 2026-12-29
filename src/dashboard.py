@@ -1,8 +1,6 @@
-import os
 import asyncio
 import logging
-from yahub import Msg, Yahub, TerminateTaskGroup
-from downsampler import Downsampler
+from datetime import datetime
 
 from nicegui import ui
 
@@ -34,30 +32,37 @@ class Dashboard :
     while True:
       msg = await self.queue.get()
       if type(msg.payload) is dict:
-        for prop in self.properties:
+        allprops = list(msg.payload.keys())
+        for prop in allprops:
           if prop not in msg.payload:
             continue
-          await self.populate(msg.timestamp, prop, msg.topic, msg.payload[prop])
+          # note that topic is discarded in favour of the property name
+          await self.populate(msg.timestamp, msg.measurement , prop, msg.payload[prop])
       else:
         await self.populate(msg.timestamp, msg.measurement, msg.topic, msg.payload)
 
-  def addColumn(self, name):
+      if "update_event" in self.shared_state:
+        self.shared_state["update_event"].set()
+
+
+  def _addColumn(self, name):
     self.cols[name] = {   'name' : name,
                           'label': name,
                           'field': name,
                           'sortable':True,'align':'left' }    
 
 
-  async def populate(self, timestamp, measurement, device, val):
-    self.logger.debug(f'measurement:{measurement} device:{device} val:{val}')
-    [self.addColumn(prop) for prop in self.properties]
-    self.addColumn(measurement)
+  async def populate(self, timestamp, index, column, val):
+    self.logger.debug(f'index:{index} {column}:{val}')
 
-    row = self.rows[device] if device in self.rows else {}
-    self.rows[device] =  row | { 'device' : device, 'timestamp' : timestamp, measurement : val }
+    self._addColumn('timestamp')
+    self._addColumn('index')
+    [self._addColumn(prop) for prop in self.properties]
+    self._addColumn(column)
 
-    if "update_event" in self.shared_state:
-      self.shared_state["update_event"].set()
+    row = self.rows[index] if index in self.rows else {}
+    human_timestamp = timestamp if isinstance(timestamp, datetime) else datetime.fromtimestamp(timestamp)
+    self.rows[index] =  row | { 'timestamp': human_timestamp.strftime('%Y-%m-%d %H:%M:%S'), 'index': index, column: val }
 
   # do we need to be careful about reloading cols and rows when no change in values?
 
@@ -70,8 +75,9 @@ class Dashboard :
 def init_dashboard(app, dashboard):
 
   @ui.page('/')
-  def main_page():
-    ui.label(f'Yahub dashboard').classes('text-2xl font-bold mb-4')
+  def home():
+    #ui.page_title('Yahub dashboard')
+    ui.label(f'{dashboard.yahub.hostname} Yahub').classes('text-2xl font-bold mb-4')
     data_table = ui.table(
       title = 'Live values',
       rows=[],
@@ -84,13 +90,17 @@ def init_dashboard(app, dashboard):
     async def watch_for_updates():
 
       while True:
-        await update_event.wait()
-        update_event.clear()
         dashboard.updateTable(data_table)
         await asyncio.sleep(1)
+        await update_event.wait()
+        update_event.clear()
 
     # Start the listener task when the page loads
-    ui.timer(0.1, lambda: asyncio.create_task(watch_for_updates()), once=True)
+    ui.timer(1, lambda: asyncio.create_task(watch_for_updates()), once=True)
 
-  logging.getLogger('nicegui').setLevel(logging.WARNING)
-  ui.run_with(app, title="Yahub Dashboard")
+  @ui.page('/queues')
+  def queues():
+    #ui.page_title('Yahub Queues')
+    ui.label('abcd efgh')
+
+  ui.run_with(app, title=f'{dashboard.yahub.hostname} Yahub')
