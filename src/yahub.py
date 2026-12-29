@@ -1,74 +1,17 @@
 
 import logging, argparse
-import csv,re,yaml
+import re,yaml
 from unittest import case
-import atexit, signal
-import math,time
+import signal
 import asyncio
 
-from datetime import datetime
 from config import Config
-
 from yrun import Yrun
 from downsampler import Downsampler
+from yahub_types import Msg, TerminateTaskGroup
 
 NAME = 'yahub'
 VERSION = 0.45
-
-# the concept of topic and payload concept comes from node-red
-
-class Msg() :
-  topic = 'etc'
-  payload = None
-  def __init__(self, t, p, s=None):
-    self.topic = t
-    self.payload = p
-    self.ifname = s
-  def __repr__(self):
-    return f'{self.topic} : {str(self.payload)}'
-
-
-def unpackPayload(msg):    # into a stream of separate messages
-  if type(msg.payload) is not dict:
-    return(msg)
-  msgs = []
-  for k, v in msg.payload.items() :
-    m = Msg(msg.topic, v, msg.ifname)
-    m.measurement = k
-    if hasattr(msg, 'label'):
-      m.label = msg.label
-    msgs.append(m)
-  return msgs
-
-
-'''
-  apply default configuration to the fields used
-  by influx if they haven't alreaddy been set
-'''
-
-def prepareDataForInflux(msg, hostname):
-  if not hasattr(msg, 'measurement'):
-    msg.measurement = 'sensor'
-
-  if not hasattr(msg, 'fields'):
-    msg.fields = msg.payload if type(msg.payload) is dict else { msg.topic : msg.payload }
-
-  if not hasattr(msg, 'tags'):
-    msg.tags = {}
-
-  if not hasattr(msg, 'timestamp'):
-    msg.timestamp = getattr(msg, 'timestamp', (math.floor(time.time()/10)) * 10 ) # round to nearest 10 secs
-
-  if not hasattr(msg, 'time'):
-    msg.time = datetime.fromtimestamp(msg.timestamp)
-
-  msg.topic = msg.topic.replace(" ","_") if msg.topic else 'notopic'
-  return msg
-
-
-class TerminateTaskGroup(Exception):
-    """Exception raised to terminate a task group."""
-
 
 class Yahub:
   consumersOfData = []
@@ -76,7 +19,6 @@ class Yahub:
   #threads = []
   hostname = 'unknown'
   tasks = set()
-  logger = None
   networkAvailable = asyncio.Event()
   networkAvailable.set()
   downsampler = Downsampler()
@@ -236,13 +178,13 @@ class Yahub:
       ifname = getattr(msg, 'ifname', '')
       consumers = [x for x in self.consumersOfData if ifname != x.root]
       #names = [x.root for x in consumers]
-      msg = prepareDataForInflux(msg, self.hostname)
+      msg = Msg.prepareDataForInflux(msg, self.hostname)
       for consumer in consumers:
         tipe = consumer.config.get(consumer.root,'type', None)
         if tipe is not None and tipe == 'influx' and getattr(msg, 'measurement', None) is not None: 
           if getattr(msg, 'unpackProperties', False):
-            for m1 in unpackPayload(msg):
-              m1 = prepareDataForInflux(m1, self.hostname)
+            for m1 in msg.unpackPayload():
+              m1 = Msg.prepareDataForInflux(m1, self.hostname)
               self.logger.debug(f"unpacked {ifname}:{m1.topic} measurement:{m1.measurement} fields:{str(m1.fields)} tags: {str(m1.tags)}")
               self.dispatch(m1, consumer)
           else:
@@ -272,5 +214,4 @@ if __name__ == "__main__":
 
   yahub = Yahub(args)
   yahub.start()
-
 
