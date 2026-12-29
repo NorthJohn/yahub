@@ -132,9 +132,9 @@ class Yahub:
   
       plugins = config.map
       for name, props in plugins.items():
-        if 'enable' in props and not props['enable']:
+        if props.get('enable', False) == False:
           continue
-        pluginType = props['type'] if 'type' in props else name
+        pluginType = props.get('type', name)
         match(pluginType): 
 
           case 'mqtt':
@@ -164,8 +164,8 @@ class Yahub:
             self.otask = tg.create_task(self.pulses.run(), name=name)
 
           case 'nasa':
-            from nasa import Ynasa
-            self.nasa = Ynasa(self, config, name)
+            from nasa import YNasa
+            self.nasa = YNasa(self, config, name)
             self.otask = tg.create_task(self.nasa.run(), name=name)
 
           case 'sigen':
