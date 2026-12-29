@@ -168,6 +168,15 @@ class SigenCloud:
 
     return "mixed"
 
+  @staticmethod
+  def _numeric_string(value: Any) -> Any:
+    if isinstance(value, str):
+      try:
+        return float(value)
+      except ValueError:
+        pass
+    return value
+
   @classmethod
   def _flatten_fields(cls, value: Any, prefix: str = "") -> list[tuple[str, Any]]:
     """Flatten API objects into Influx-compatible scalar fields."""
@@ -268,6 +277,8 @@ class SigenCloud:
         continue
       for field_name, field_value in self._flatten_fields(payload):
         field_name = field_name.removeprefix("realTimeInfo_")
+        if source_name == "realtimeinfo":
+          field_value = self._numeric_string(field_value)
         measurement = self._measurement_for_field(field_name)
         snapshots[measurement][field_name] = field_value
       if payload is not None:
