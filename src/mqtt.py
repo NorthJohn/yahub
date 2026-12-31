@@ -71,7 +71,7 @@ class Ymqtt:
   def initMqttc(self):
     config = self.config
     root = self.root
-    clientID = config.get(root,'clientID', f'cli-{random.randint(1000,9999)}')
+    clientID = config.get(root,'clientID', f'yahub-{random.randint(1000,9999)}')
     self.mqttc = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, clean_session=True, client_id=clientID)
     self.mqttc.username_pw_set(config.get(root,'username'), config.get(root,'password'))
 
@@ -147,7 +147,9 @@ class Ymqtt:
     self.publishComplete.set()
 
   def onMessage(self, client, userdata, message):
-    msg = Msg(message.topic, str(message.payload, 'utf-8'))
+    msg = Msg(message.topic, str(message.payload, 'utf-8'), self.root)
+    msg.timestamp = time.time()
+    msg.retain = message.retain
     # strip the prefix, the characters up to and including the first slash
     res = re.search(r"^([^\/]*)[\/](.*)$",msg.topic)
     msg.source = res.group(1)
