@@ -1,4 +1,5 @@
 
+from datetime import datetime
 import logging, argparse
 import re,yaml
 from unittest import case
@@ -39,7 +40,7 @@ class Yahub:
     logging.getLogger('').addHandler(self.queueLogHandler)
     self.logger = logging.getLogger('yahub')
     self.configFile = args.config
-    self.dropMsgsFromIface = [args.drop]
+    self.dropMsgs = args.drop
 
   def start(self):
     try:
@@ -144,10 +145,10 @@ class Yahub:
   def route(self, msg):
     msgs = msg if type(msg) is list else [msg]
     for msg in msgs:
-      #self.logger.debug(f"about to route: {msg.ifname}:{msg}")
 
-      if msg.ifname in self.dropMsgsFromIface:
-        self.logger.info(f'dropping from {msg.ifname}: {msg} ')
+      if self.dropMsgs and msg.ifname and msg.ifname == self.dropMsgs:
+        humanTime = datetime.fromtimestamp(msg.timestamp).strftime('%H:%M:%S')
+        print(f'{"retained" if getattr(msg, "retain", False) else humanTime} {msg} ')
         continue
 
       # discard payload properties that have not chnaged
