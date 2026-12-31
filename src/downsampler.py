@@ -1,6 +1,7 @@
 
 import time, math, logging, copy
 
+
 class TopicContext:
   timestamp = 0
   payload = 0.0    # last payload
@@ -56,14 +57,6 @@ class Downsampler:
 
     dateNow = math.floor(time.time())   # no rounding
 
-    # check to see how much payload has changed,  *** lastMean isn't set but not using percentages
-
-    #percentageDiff = (msg.payload - store.reportedMean) * 100 * 2 / (msg.payload + store.lastMean) if store.numSamples else 0.0;
-
-    valueDiff1 = abs(msg.payload - store.reportedMean) if store.numSamples else 0.0;
-    valueDiff2 = abs(msg.payload - store.payload)
-    valueTrigger = max(valueDiff1, valueDiff2) > getattr(msg, 'reportOnDiff', 0) ;
-
     # check if maxPeriod has been reached
 
     timeDiff = 0; timeDiffLog = '' ; minTimeReached = True ; timeTrigger = False ;
@@ -83,22 +76,35 @@ class Downsampler:
 
     windowSizeTrigger = store.numSamples + 1 >= getattr(msg, 'windowSize', 10000)
 
+    valueTrigger = True
+    storeMeanView = False
+
+    if isinstance(msg.payload, (int, float)):
+
+    # check to see how much numeric payload has changed,  *** lastMean isn't set but not using percentages
+
+    #percentageDiff = (msg.payload - store.reportedMean) * 100 * 2 / (msg.payload + store.lastMean) if store.numSamples else 0.0;
+
+      valueDiff1 = abs(msg.payload - store.reportedMean) if store.numSamples else 0.0;
+      valueDiff2 = abs(msg.payload - store.payload)
+      valueTrigger = max(valueDiff1, valueDiff2) > getattr(msg, 'reportOnDiff', 0) ;
+
+      store.mean = (store.mean * store.numSamples + msg.payload) / (store.numSamples + 1)
+      storeMeanView = toFix(store.mean, getattr(msg, 'precision', 2))
+
+      statusText = f'{msg.topic} {toFix(msg.payload,2)} mean:{toFix(storeMeanView,2)} num:{store.numSamples} {timeDiffLog}'
+      self.logger.debug(statusText)
+    else:
+      valueTrigger = msg.payload != store.payload
+      storeMeanView = msg.payload
+
+    store.payload = msg.payload
+    store.numSamples += 1;
+    msg.numSamples = store.numSamples
+
     endTransition = minTimeReached and (valueTrigger or timeTrigger or windowSizeTrigger)  # write every maxGap
     triggers = 'triggers: ' + ("vt " if valueTrigger else "")  +  ("tt " if timeTrigger else "") + ("ws " if windowSizeTrigger else "");
-
-    # to do put triggers into object
-    # print(f'{msg.topic} {triggers} {msg.payload} {valueDiff1} {valueDiff2}');
-
-    store.payload = msg.payload;
-    store.mean = (store.mean * store.numSamples + msg.payload) / (store.numSamples + 1)
-    storeMeanView = toFix(store.mean, getattr(msg, 'precision', 2))
-    store.numSamples += 1;
-    msg.numSamples = store.numSamples;
-    #print(f'3 {store}')
-    #breakpoint()
-
-    statusText = f'{msg.topic} {toFix(msg.payload,2)} mean:{toFix(storeMeanView,2)} num:{store.numSamples} {timeDiffLog}'
-    self.logger.debug(statusText)
+    self.logger.debug(triggers) # to do put triggers into object ?
 
     #node.log(`${msg.topic} ${msg.lastPayload} mean: ${store.mean.toFixed(2)}, `
     #        + `diff% ${percentageDiff}% diff:${valueDiff} numSamples:${msg.numSamples} `
@@ -130,23 +136,43 @@ from yahub_types import Msg
 
 if __name__ == "__main__":
 
-
   d = Downsampler()
+  
+  def testRange(topic, inrange, cov):
+    calcMean = 0.0
+    digestMean = 0.0
+    xlast =  0 
+    xindex = 0
+    for value in inrange:
+      msg = Msg(topic, value)
+      msg.windowSize = 12
+      if isinstance(value, (int, float)):
+        calcMean += value
+      msg.reportOnDiff = cov
+      res =  d.digest(msg)
+      if res and isinstance(value, (int, float)):
+        digestMean += res.payload * (xindex - xlast)
+        xlast = xindex
+      print(f"{value}   {str(res) if res else ''}") 
+      xindex += 1 
+    print(f"calcMean: {calcMean}, digestMean: {digestMean}")
+
+  inrange = [10 * math.sin(10 * degree * 0.0174533) for degree in range(0,52)]
+  testRange('abc', inrange, 2.5)
+
+  testRange('ghi', [0, 0.0, 10, 0, 0, 0.0, 0], 2.5)
+
+  testRange('ghi', ['htth', 'htth', 'tete', 'tete', 'tete', 'tets'], 2.5)
+
   mean = 0.0
-  for value in range(0,20):
-    msg = Msg('abc', value)
+  for degree in range(0,18):
+    value = 10 * math.sin(10 * degree * 0.0174533)
+    msg = Msg('def', { 'a' : value,  'b' : value * 2  })
     mean += value
     msg.reportOnDiff = 2.5
-    res =  d.digest(msg)
-
-    print(f"{value} {res.payload if res else ''}")
-
-  mean = 0.0
-  for value in range(0,20):
-    msg = Msg('abc', { 'a' : value,  'b' : value * 2  })
-    mean += value
-    msg.reportOnDiff = 3.5
     #msg.passThrough = True
     res =  d.digest(msg)
+    print(f"{value}   {str(res) if res else ''}")  
 
-    print(f"{value} {res.payload if res else ''}")    
+  print("")
+
