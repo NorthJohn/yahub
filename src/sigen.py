@@ -312,6 +312,7 @@ class SigenCloud:
     timestamp = snapshots["mixed"].get("timestamp_utc", time.time())
     timestamp = math.floor(timestamp)   # round to nearest second
     msgs = []
+    cov = self.config.get(self.root, "cov", {})
     for measurement, fields in snapshots.items():
       if measurement == "mixed":
         continue
@@ -320,9 +321,15 @@ class SigenCloud:
       msg = Msg(f"{self.root}/{measurement}", fields, self.root)
       msg.timestamp = timestamp
       msg.measurement = measurement
-      msg.fields = fields
+      
+      # don't set fields here, the fields will be pruned in downsampler.digest() 
+      # and then set in Msg.prepareDataForInflux() before dispatching to the consumer
+      
+      # msg.fields = fields  
       msg.tags = {}
-      #msg.passThrough = True
+
+      if measurement in cov:
+        msg.reportOnDiff = cov[measurement]
       msg.maxPeriodSecs = 24 * 60 * 60   # force at least one message per day
       msgs.append(msg)
     self.yahub.route(msgs)
