@@ -142,7 +142,7 @@ class Yahub:
       self.logger.info('startup completed')
 
 
-  def route(self, msg):
+  def route(self, msg, unpackProperties=False):
     msgs = msg if type(msg) is list else [msg]
     for msg in msgs:
 
@@ -183,7 +183,7 @@ class Yahub:
       for consumer in consumers:
         tipe = consumer.config.get(consumer.root,'type', None)
         if tipe is not None and tipe == 'influx' and getattr(msg, 'measurement', None) is not None: 
-          if getattr(msg, 'unpackProperties', False):
+          if unpackProperties:
             for m1 in msg.unpackPayload():
               m1 = Msg.prepareDataForInflux(m1, self.hostname)
               self.logger.debug(f"unpacked {ifname}:{m1.topic} measurement:{m1.measurement} fields:{str(m1.fields)} tags: {str(m1.tags)}")
