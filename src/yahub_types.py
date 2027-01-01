@@ -1,6 +1,9 @@
 
+from __future__ import annotations
+
 import math, time
 from datetime import datetime
+from typing import Any
 
 # the concept of topic and payload concept comes from node-red 
 
@@ -19,9 +22,10 @@ class Msg:
     self.payload = payload
     self.ifname = ifname
 
-  def unpackPayload(self):    # into a stream of separate messages
+  def unpackPayload(self) -> list[Msg]:
+    # into a stream of separate messages
     if type(self.payload) is not dict:
-      return(self)
+      return([self])
     msgs = []
     for k, v in self.payload.items() :
       m = Msg(self.topic, v, self.ifname)
